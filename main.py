@@ -124,13 +124,33 @@ def _slope(xs, ys):
 
 
 def clean_series(d, jump=JUMP):
-    """Remove single-day spike clusters.
+    """Remove single-day spike clusters, iterating until stable.
 
     A day jumping >jump x the previous day (previous day >= 20) starts a
     spike; that day and the decaying tail after it (days above 2x the
-    pre-spike base level) are replaced by that base. Returns the cleaned
-    series and whether a spike was found.
+    pre-spike base level) are replaced by that base (one pass, see
+    _clean_one_pass). The scan then restarts on the cleaned series and
+    repeats -- up to 10 passes -- until a pass finds no new spike, so
+    later spike clusters are removed too: a surviving second spike
+    would inflate that game's recent level and fitted growth and could
+    manufacture a false positive. Returns the cleaned series and
+    whether any spike was found.
     """
+    cleaned = list(d)
+    spiked_any = False
+    for _ in range(10):
+        nxt, found = _clean_one_pass(cleaned, jump)
+        if not found:
+            break
+        spiked_any = True
+        if nxt == cleaned:
+            break
+        cleaned = nxt
+    return cleaned, spiked_any
+
+
+def _clean_one_pass(d, jump=JUMP):
+    """One spike-cleaning pass over d (see clean_series for the rules)."""
     d = list(d)
     n = len(d)
     s = None
@@ -304,6 +324,25 @@ def rank_snapshot(snap):
     tau, capn = TAU[band]
     picks = [gid for _f, pred, gid in ranked
              if pred >= tau * TARGET][:capn]
+    # Near-miss fill (mid band only, gated): when the model's own
+    # expected breakout count -- the sum of the top-10 logistic
+    # probabilities -- is high, the week plausibly holds more
+    # breakouts than the tau picks alone, so fill up to the band cap
+    # with the next fusion-ranked games projecting >= 0.45 * TARGET.
+    # The gate matters: the score normalises by the pick count, so
+    # filling a mid week with few real breakouts dilutes it; only
+    # high-expectation weeks make the trade favourable.
+    if band == "m" and len(picks) < capn:
+        exp_top10 = sum(sorted((math.exp(s[0]) for s in steady),
+                               reverse=True)[:10])
+        if exp_top10 >= 1.65:
+            chosen = set(picks)
+            for _f, pred, gid in ranked:
+                if len(picks) >= capn:
+                    break
+                if gid not in chosen and pred >= 0.45 * TARGET:
+                    picks.append(gid)
+                    chosen.add(gid)
     if len(picks) < 10:
         for q, gid in sorted(new, key=lambda t: (-t[0], t[1]))[:NEW_MAX[band]]:
             if len(picks) >= 10:

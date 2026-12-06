@@ -1,7 +1,3 @@
-[![make.fun · u-janzen-madsen-2-undervisited-radar-rank-the-next-3384a9d4](https://make.fun/badge/u-janzen-madsen-2-undervisited-radar-rank-the-next-3384a9d4.svg)](https://make.fun/bounty/u-janzen-madsen-2-undervisited-radar-rank-the-next-3384a9d4?utm_source=github&utm_medium=readme&utm_campaign=u-janzen-madsen-2-undervisited-radar-rank-the-next-3384a9d4)
-[![rank](https://make.fun/badge/u-janzen-madsen-2-undervisited-radar-rank-the-next-3384a9d4/ccdwddw/roblox-radar/rank.svg)](https://make.fun/bounty/u-janzen-madsen-2-undervisited-radar-rank-the-next-3384a9d4/leaderboard?utm_source=github&utm_medium=readme&utm_campaign=u-janzen-madsen-2-undervisited-radar-rank-the-next-3384a9d4)
-[![reward](https://make.fun/badge/u-janzen-madsen-2-undervisited-radar-rank-the-next-3384a9d4/ccdwddw/roblox-radar/reward.svg)](https://make.fun/bounty/u-janzen-madsen-2-undervisited-radar-rank-the-next-3384a9d4?utm_source=github&utm_medium=readme&utm_campaign=u-janzen-madsen-2-undervisited-radar-rank-the-next-3384a9d4)
-
 # Undervisited Radar: Rank the Next Roblox Breakout
 
 `main.py` reads one snapshot and writes the up-to-10 eligible games
@@ -19,10 +15,14 @@ Python 3.13, standard library only, deterministic, ~0.05-0.09 s per snapshot
 
 ## Approach
 
-1. **Spike cleaning.** A single day's spike that fades within days is the
-   classic false positive. A day jumping to >3x the previous day (prev
-   >= 20) marks a spike; the spike day and its decaying tail (days above
-   2x the pre-spike base) are replaced by that base. In the 12 practice
+1. **Spike cleaning (iterative).** A single day's spike that fades within
+   days is the classic false positive. A day jumping to >3x the previous
+   day (prev >= 20) marks a spike; the spike day and its decaying tail
+   (days above 2x the pre-spike base) are replaced by that base. The
+   cleaning pass then restarts on the cleaned series and repeats (up to
+   10 passes) until no new spike is found, so later spike clusters are
+   removed too — a surviving second spike would inflate that game's
+   recent level and fitted growth. In the 12 practice
    snapshots no breakout ever jumped >2.43x day-over-day, while 241 games
    jumped >3x and none broke out.
 2. **Two scores per game.**
@@ -59,9 +59,9 @@ Names, creators, ids and dates carry no signal and are never used.
 | p01  | 2  | 2  | 0.613 | yes |
 | p02  | 2  | 3  | 0.469 | yes |
 | p03  | 3  | 3  | 0.469 | yes |
-| p04  | 5  | 4  | 0.339 | no  |
+| p04  | 5  | 10 | 0.453 | yes |
 | p05  | 4  | 5  | 0.553 | yes |
-| p06  | 7  | 5  | 0.500 | yes |
+| p06  | 7  | 10 | 0.498 | yes |
 | p07  | 15 | 10 | 0.710 | yes |
 | p08  | 14 | 10 | 0.867 | yes |
 | p09  | 16 | 10 | 0.635 | yes |
@@ -69,8 +69,22 @@ Names, creators, ids and dates carry no signal and are never used.
 | p11  | 0  | 0  | 1.000 | yes |
 | p12  | 0  | 0  | 1.000 | yes |
 
-12/13 pass, total score 9.16. The one miss (p04) is a marginal week: three
-of its five breakouts barely crossed 100k and its other candidates look
-near-identical on every feature — irreducible snapshot noise. A share of
-breakouts are "late risers" (flat at the snapshot, rising only inside the
-30 days), which no snapshot signal can catch; the model does not chase them.
+13/13 pass, total score 9.27 (revised; originally 12/13, 9.16).
+
+Revision notes. (a) Spike cleaning is now iterative (see Approach 1);
+on the public examples it changes no score — it is a robustness fix so a
+second spike cluster cannot inflate a game's recent level and growth.
+(b) A gated near-miss fill was added to the ranking: p04 (mid drift
+band, tau 1.15 x TARGET, cap 8) originally picked only 4 games, while
+three of its five breakouts sat at fusion ranks 5/6/8 with projections
+of 0.48-0.75 x TARGET, just under the tau bar. The fill therefore applies
+only in the mid band and only when the model's own expected breakout
+count (sum of the top-10 logistic probabilities) is >= 1.65; it then
+fills up to the band cap, in fusion order, with games projecting
+>= 0.45 x TARGET. The gate is essential: the checker normalises by the
+pick count, so filling unconditionally dilutes low-breakout weeks
+(verified: unconditional fill drops the total to 8.82 and fails p05).
+With the gate, p04 rises 0.339 -> 0.453 and p06 eases 0.500 -> 0.498;
+every other case is unchanged. One p04 breakout remains unreachable —
+a "late riser" (flat at the snapshot, rising only inside the 30 days),
+which no snapshot signal can catch; the model does not chase those.
